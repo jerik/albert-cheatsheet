@@ -1,0 +1,295 @@
+"""
+Template for the Albert Cheatsheets plugin.
+
+The installer injects the log path before copying this file to the Albert
+plugins folder as __init__.py.
+"""
+
+from __future__ import annotations
+
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from albert import Action, ClipAction, Item, TriggerQueryHandler, setClipboardText
+
+md_iid = "2.0"
+md_version = "1.0"
+md_name = "Cheatsheets"
+md_description = "Search cheatsheets and copy commands quickly."
+md_license = "MIT"
+md_url = "https://github.com/jerikwolf/albert-cheatsheet"
+md_authors = "jerikwolf"
+
+
+DEFAULT_ROOT_DIR = Path(os.path.expanduser("~/cheatsheet"))
+LOG_PATH = Path("{{LOG_PATH}}")  # installer replaces placeholder
+
+
+def _setup_logger() -> logging.Logger:
+    logger = logging.getLogger("cheatsheets")
+    if logger.handlers:
+        return logger
+
+    logger.setLevel(logging.INFO)
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(LOG_PATH, maxBytes=512_000, backupCount=3)
+        fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+        handler.setFormatter(fmt)
+        logger.addHandler(handler)
+    except Exception:
+        # If logging setup fails we still want the plugin to function.
+        logger.addHandler(logging.NullHandler())
+    return logger
+
+
+LOGGER = _setup_logger()
+
+
+class CheatEntry:
+    __slots__ = ("title", "command")
+
+    def __init__(self, title: str, command: str) -> None:
+        self.title = title
+        self.command = command
+
+
+class Plugin(TriggerQueryHandler):
+    def __init__(self):
+        super().__init__(
+            id=md_name,
+            name=md_name,
+            description=md_description,
+            synopsis="cs [sheet] [filter]",
+            defaultTrigger="cs ",
+        )
+        self.iconUrls = []
+        self.config = self._load_config()
+        self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
+        self.auto_reload = bool(self.config.get("auto_reload", False))
+        self.trigger = "cs "
+        self.sheet_index: Dict[str, Path] = {}
+        self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
+        self.cheat_cache: Dict[Path, Dict[str, object]] = {}
+        LOGGER.info("Plugin initialized with root_dir=%s auto_reload=%s", self.root_dir, self.auto_reload)
+        self._scan_sheet_index(force=True)
+
+    # Albert calls this when user changes settings in UI (if supported).
+    def configWidget(self):
+        return None
+
+    def _load_config(self) -> Dict[str, object]:
+        try:
+            from albert import JsonConfig
+        except Exception:
+            LOGGER.warning("JsonConfig unavailable; using defaults only")
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False}
+
+        try:
+            config = JsonConfig(self.configLocation)
+            if "root_dir" not in config:
+                config["root_dir"] = str(DEFAULT_ROOT_DIR)
+            if "auto_reload" not in config:
+                config["auto_reload"] = False
+            config.save()
+            return config
+        except Exception:
+            LOGGER.exception("Failed to load config; falling back to defaults")
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False}
+
+    def _compute_signature(self) -> Optional[Tuple[Tuple[str, int, int], ...]]:
+        try:
+            entries = []
+            for entry in self.root_dir.iterdir():
+                if entry.is_file():
+                    stat = entry.stat()
+                    entries.append((entry.name, int(stat.st_mtime_ns), int(stat.st_size)))
+            entries.sort()
+            return tuple(entries)
+        except FileNotFoundError:
+            LOGGER.info("Root dir missing: %s", self.root_dir)
+            return None
+        except Exception:
+            LOGGER.exception("Failed to compute directory signature")
+            return None
+
+    def _scan_sheet_index(self, force: bool = False) -> None:
+        signature = self._compute_signature()
+        if not force and signature == self.sheet_signature:
+            return
+
+        self.sheet_signature = signature
+        self.sheet_index.clear()
+        if signature is None:
+            return
+
+        try:
+            for name, _, _ in signature:
+                path = self.root_dir / name
+                key = path.stem
+                self.sheet_index[key.lower()] = path
+            LOGGER.info("Indexed %d sheets from %s", len(self.sheet_index), self.root_dir)
+        except Exception:
+            LOGGER.exception("Failed to build sheet index")
+
+    def _parse_sheet(self, path: Path) -> List[CheatEntry]:
+        try:
+            current_title: Optional[str] = None
+            cheats: List[CheatEntry] = []
+            with path.open("r", encoding="utf-8") as f:
+                for line in f:
+                    stripped = line.strip()
+                    if stripped.startswith("#"):
+                        current_title = stripped.lstrip("#").strip()
+                        continue
+                    if current_title and stripped:
+                        cheats.append(CheatEntry(current_title, stripped))
+                        current_title = None
+            LOGGER.info("Parsed %d cheats from %s", len(cheats), path)
+            return cheats
+        except Exception:
+            LOGGER.exception("Failed to parse %s", path)
+            return []
+
+    def _load_sheet(self, path: Path) -> List[CheatEntry]:
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            LOGGER.warning("Sheet missing: %s", path)
+            return []
+
+        cached = self.cheat_cache.get(path)
+        if cached and cached.get("mtime") == stat.st_mtime_ns:
+            return cached.get("cheats", [])  # type: ignore[return-value]
+
+        cheats = self._parse_sheet(path)
+        self.cheat_cache[path] = {"mtime": stat.st_mtime_ns, "cheats": cheats}
+        return cheats
+
+    def _match_and_sort(self, candidates: List[str], query: str) -> List[str]:
+        q = query.lower()
+
+        def score(value: str) -> Tuple[int, str]:
+            val = value.lower()
+            if q == val:
+                return (0, value)
+            if val.startswith(q):
+                return (1, value)
+            if q in val:
+                return (2, value)
+            return (3, value)
+
+        return sorted([c for c in candidates if q in c.lower() or not q], key=score)
+
+    def _sheet_items(self, filter_text: str) -> List[Item]:
+        keys = list(self.sheet_index.keys())
+        ordered = self._match_and_sort(keys, filter_text)
+        items: List[Item] = []
+        for key in ordered:
+            path = self.sheet_index.get(key)
+            if not path:
+                continue
+            items.append(
+                Item(
+                    id=f"sheet::{key}",
+                    text=key,
+                    subtext=str(path),
+                    completion=f"{self.trigger}{key} ",
+                    actions=[],
+                )
+            )
+        if not items:
+            items.append(
+                Item(
+                    id="sheet::none",
+                    text="No sheets found",
+                    subtext="Adjust root_dir or add files to the cheatsheet folder.",
+                    actions=[],
+                )
+            )
+        return items
+
+    def _cheat_items(self, sheet_key: str, filter_text: str) -> List[Item]:
+        path = self.sheet_index.get(sheet_key.lower())
+        if not path:
+            return [
+                Item(
+                    id="cheat::missing",
+                    text="Sheet not found",
+                    subtext=f"Missing sheet for key '{sheet_key}'.",
+                    actions=[],
+                )
+            ]
+
+        cheats = self._load_sheet(path)
+        matches: List[CheatEntry] = []
+        filter_lower = filter_text.lower()
+        for cheat in cheats:
+            if not filter_lower:
+                matches.append(cheat)
+            else:
+                haystack = f"{cheat.title} {cheat.command}".lower()
+                if filter_lower in haystack:
+                    matches.append(cheat)
+
+        matches.sort(key=lambda c: self._cheat_sort_key(c, filter_lower))
+
+        items: List[Item] = []
+        for cheat in matches:
+            items.append(
+                Item(
+                    id=f"cheat::{sheet_key}::{cheat.title}",
+                    text=cheat.title,
+                    subtext=cheat.command,
+                    actions=[
+                        ClipAction("Copy command", cheat.command),
+                    ],
+                )
+            )
+        if not items:
+            items.append(
+                Item(
+                    id="cheat::none",
+                    text="No cheats found",
+                    subtext="Update the sheet or adjust your filter.",
+                    actions=[],
+                )
+            )
+        return items
+
+    def _cheat_sort_key(self, cheat: CheatEntry, filter_lower: str) -> Tuple[int, str]:
+        title = cheat.title.lower()
+        command = cheat.command.lower()
+        if not filter_lower:
+            return (2, cheat.title)
+        if title == filter_lower or command == filter_lower:
+            return (0, cheat.title)
+        if title.startswith(filter_lower) or command.startswith(filter_lower):
+            return (1, cheat.title)
+        if filter_lower in title or filter_lower in command:
+            return (2, cheat.title)
+        return (3, cheat.title)
+
+    def handleTriggerQuery(self, query) -> Optional[List[Item]]:  # type: ignore[override]
+        try:
+            if self.auto_reload:
+                self._scan_sheet_index(force=False)
+        except Exception:
+            LOGGER.exception("Failed to refresh sheet index")
+
+        text = (query.string or "").strip()
+        if not text:
+            return self._sheet_items("")
+
+        parts = text.split(maxsplit=1)
+        sheet_key = parts[0]
+        cheat_filter = parts[1] if len(parts) > 1 else ""
+
+        if cheat_filter or sheet_key.lower() in self.sheet_index:
+            return self._cheat_items(sheet_key, cheat_filter)
+
+        # No matching sheet key; treat as sheet filter.
+        return self._sheet_items(sheet_key)
