@@ -13,11 +13,11 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from albert import Action, ClipAction, Item, TriggerQueryHandler, setClipboardText
+from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText
 
-md_iid = "2.0"
+md_iid = "4.0"
 md_version = "1.0"
-md_name = "Cheatsheets"
+md_name = "Cheatsheet"
 md_description = "Search cheatsheets and copy commands quickly."
 md_license = "MIT"
 md_url = "https://github.com/jerikwolf/albert-cheatsheet"
@@ -57,16 +57,10 @@ class CheatEntry:
         self.command = command
 
 
-class Plugin(TriggerQueryHandler):
+class Plugin(PluginInstance, TriggerQueryHandler):
     def __init__(self):
-        super().__init__(
-            id=md_name,
-            name=md_name,
-            description=md_description,
-            synopsis="cs [sheet] [filter]",
-            defaultTrigger="cs ",
-        )
-        self.iconUrls = []
+        PluginInstance.__init__(self)
+        TriggerQueryHandler.__init__(self)
         self.config = self._load_config()
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
@@ -184,26 +178,26 @@ class Plugin(TriggerQueryHandler):
 
         return sorted([c for c in candidates if q in c.lower() or not q], key=score)
 
-    def _sheet_items(self, filter_text: str) -> List[Item]:
+    def _sheet_items(self, filter_text: str) -> List[StandardItem]:
         keys = list(self.sheet_index.keys())
         ordered = self._match_and_sort(keys, filter_text)
-        items: List[Item] = []
+        items: List[StandardItem] = []
         for key in ordered:
             path = self.sheet_index.get(key)
             if not path:
                 continue
             items.append(
-                Item(
+                StandardItem(
                     id=f"sheet::{key}",
                     text=key,
                     subtext=str(path),
-                    completion=f"{self.trigger}{key} ",
+                    input_action_text=f"{self.trigger}{key} ",
                     actions=[],
                 )
             )
         if not items:
             items.append(
-                Item(
+                StandardItem(
                     id="sheet::none",
                     text="No sheets found",
                     subtext="Adjust root_dir or add files to the cheatsheet folder.",
@@ -212,11 +206,11 @@ class Plugin(TriggerQueryHandler):
             )
         return items
 
-    def _cheat_items(self, sheet_key: str, filter_text: str) -> List[Item]:
+    def _cheat_items(self, sheet_key: str, filter_text: str) -> List[StandardItem]:
         path = self.sheet_index.get(sheet_key.lower())
         if not path:
             return [
-                Item(
+                StandardItem(
                     id="cheat::missing",
                     text="Sheet not found",
                     subtext=f"Missing sheet for key '{sheet_key}'.",
@@ -237,21 +231,21 @@ class Plugin(TriggerQueryHandler):
 
         matches.sort(key=lambda c: self._cheat_sort_key(c, filter_lower))
 
-        items: List[Item] = []
+        items: List[StandardItem] = []
         for cheat in matches:
             items.append(
-                Item(
+                StandardItem(
                     id=f"cheat::{sheet_key}::{cheat.title}",
                     text=cheat.title,
                     subtext=cheat.command,
                     actions=[
-                        ClipAction("Copy command", cheat.command),
+                        Action("copy", "Copy command", lambda cmd=cheat.command: setClipboardText(cmd)),
                     ],
                 )
             )
         if not items:
             items.append(
-                Item(
+                StandardItem(
                     id="cheat::none",
                     text="No cheats found",
                     subtext="Update the sheet or adjust your filter.",
@@ -273,7 +267,7 @@ class Plugin(TriggerQueryHandler):
             return (2, cheat.title)
         return (3, cheat.title)
 
-    def handleTriggerQuery(self, query) -> Optional[List[Item]]:  # type: ignore[override]
+    def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
         try:
             if self.auto_reload:
                 self._scan_sheet_index(force=False)
@@ -282,14 +276,23 @@ class Plugin(TriggerQueryHandler):
 
         text = (query.string or "").strip()
         if not text:
-            return self._sheet_items("")
+            query.add(self._sheet_items(""))
+            return
 
         parts = text.split(maxsplit=1)
         sheet_key = parts[0]
         cheat_filter = parts[1] if len(parts) > 1 else ""
 
         if cheat_filter or sheet_key.lower() in self.sheet_index:
-            return self._cheat_items(sheet_key, cheat_filter)
+            query.add(self._cheat_items(sheet_key, cheat_filter))
+            return
 
         # No matching sheet key; treat as sheet filter.
-        return self._sheet_items(sheet_key)
+        query.add(self._sheet_items(sheet_key))
+        return
+
+    def defaultTrigger(self) -> str:
+        return self.trigger
+
+    def synopsis(self, query: str) -> str:
+        return "cs [sheet] [filter]"
