@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText
+from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runDetachedProcess, openFile
 
 md_iid = "4.0"
 md_version = "1.0"
@@ -65,6 +65,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
         self._trigger_value = str(self.config.get("trigger", "cs"))
+        self._editor_value = str(self.config.get("editor", "/usr/bin/gvim"))
         self.sheet_index: Dict[str, Path] = {}
         self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self.cheat_cache: Dict[Path, Dict[str, object]] = {}
@@ -93,6 +94,18 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.writeConfig("trigger", value)
         LOGGER.info("Trigger changed to %r", value)
 
+    @property
+    def editor(self) -> str:
+        """Property for config widget - editor path."""
+        return self._editor_value
+
+    @editor.setter
+    def editor(self, value: str) -> None:
+        """Setter called by Albert config widget."""
+        self._editor_value = str(value).strip()
+        self.writeConfig("editor", self._editor_value)
+        LOGGER.info("Editor changed to %r", self._editor_value)
+
     def configWidget(self):
         return [
             {
@@ -103,7 +116,15 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                     "placeholderText": "cs",
                     "maxLength": 10,
                 },
-            }
+            },
+            {
+                "type": "lineedit",
+                "label": "Editor",
+                "property": "editor",
+                "widget_properties": {
+                    "placeholderText": "/usr/bin/gvim",
+                },
+            },
         ]
 
     def _load_config(self) -> Dict[str, object]:
@@ -111,7 +132,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             from albert import JsonConfig
         except Exception:
             LOGGER.warning("JsonConfig unavailable; using defaults only")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
 
         try:
             config = JsonConfig(self.configLocation)
@@ -121,11 +142,13 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                 config["auto_reload"] = False
             if "trigger" not in config:
                 config["trigger"] = "cs"
+            if "editor" not in config:
+                config["editor"] = "/usr/bin/gvim"
             config.save()
             return config
         except Exception:
             LOGGER.exception("Failed to load config; falling back to defaults")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
 
     def _compute_signature(self) -> Optional[Tuple[Tuple[str, int, int], ...]]:
         try:
@@ -300,6 +323,92 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             return (2, cheat.title)
         return (3, cheat.title)
 
+    def _open_in_editor(self, path: Path) -> None:
+        """Open file in configured editor or fallback to openFile()."""
+        editor = self._editor_value.strip()
+        if editor and Path(editor).is_file() and os.access(editor, os.X_OK):
+            runDetachedProcess([editor, str(path)])
+        else:
+            openFile(str(path))
+
+    def _edit_sheet_items(self, sheet_name: str) -> List[StandardItem]:
+        """Return items for editing an existing sheet."""
+        if not sheet_name:
+            return [
+                StandardItem(
+                    id="edit::missing",
+                    text="Edit: specify sheet name",
+                    subtext="Usage: edit <sheetname>",
+                    actions=[],
+                )
+            ]
+
+        sheet_key = sheet_name.lower()
+        path = self.sheet_index.get(sheet_key)
+
+        if not path:
+            return [
+                StandardItem(
+                    id="edit::notfound",
+                    text=f"Sheet '{sheet_name}' not found",
+                    subtext="Use 'new' to create a new sheet",
+                    actions=[],
+                )
+            ]
+
+        return [
+            StandardItem(
+                id=f"edit::{sheet_key}",
+                text=f"Edit {sheet_name}",
+                subtext=str(path),
+                actions=[
+                    Action("edit", "Open in editor", lambda p=path: self._open_in_editor(p)),
+                ],
+            )
+        ]
+
+    def _new_sheet_items(self, sheet_name: str) -> List[StandardItem]:
+        """Return items for creating a new sheet."""
+        if not sheet_name:
+            return [
+                StandardItem(
+                    id="new::missing",
+                    text="New: specify sheet name",
+                    subtext="Usage: new <sheetname>",
+                    actions=[],
+                )
+            ]
+
+        sheet_key = sheet_name.lower()
+        if sheet_key in self.sheet_index:
+            return [
+                StandardItem(
+                    id="new::exists",
+                    text=f"Sheet '{sheet_name}' already exists",
+                    subtext="Use 'edit' to modify existing sheet",
+                    actions=[],
+                )
+            ]
+
+        new_path = self.root_dir / f"{sheet_name}.md"
+
+        def create_and_open():
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+            new_path.touch()
+            self._scan_sheet_index(force=True)
+            self._open_in_editor(new_path)
+
+        return [
+            StandardItem(
+                id=f"new::{sheet_key}",
+                text=f"Create {sheet_name}",
+                subtext=str(new_path),
+                actions=[
+                    Action("new", "Create and open in editor", create_and_open),
+                ],
+            )
+        ]
+
     def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
         try:
             if self.auto_reload:
@@ -312,7 +421,20 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             query.add(self._sheet_items(""))
             return
 
-        parts = text.split(maxsplit=1)
+        parts = text.split(maxsplit=2)
+        first = parts[0].lower()
+
+        # Handle edit/new commands
+        if first == "edit":
+            sheet_name = parts[1] if len(parts) > 1 else ""
+            query.add(self._edit_sheet_items(sheet_name))
+            return
+
+        if first == "new":
+            sheet_name = parts[1] if len(parts) > 1 else ""
+            query.add(self._new_sheet_items(sheet_name))
+            return
+
         sheet_key = parts[0]
         cheat_filter = parts[1] if len(parts) > 1 else ""
 

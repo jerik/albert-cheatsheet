@@ -115,6 +115,8 @@ Edge cases:
 | `cs <filter>` | Filter sheets by name |
 | `cs <sheet>` | Show cheats from sheet |
 | `cs <sheet> <filter>` | Filter cheats by title/command |
+| `cs edit <sheet>` | Open existing sheet in editor |
+| `cs new <sheet>` | Create and open new sheet in editor |
 
 ## Matching & Sorting
 
@@ -133,6 +135,7 @@ Stored via Albert's config system using `readConfig`/`writeConfig`.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `trigger` | string | `cs` | Trigger command (2-10 chars) |
+| `editor` | string | `/usr/bin/gvim` | Editor path for edit/new commands |
 | `root_dir` | string | `~/cheatsheet` | Cheatsheets directory |
 | `auto_reload` | bool | `false` | Rescan directory on each query |
 
