@@ -160,27 +160,38 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         ]
 
     def _load_config(self) -> Dict[str, object]:
+        legacy_config = {}
         try:
             from albert import JsonConfig
         except Exception:
-            LOGGER.warning("JsonConfig unavailable; using defaults only")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
+            JsonConfig = None  # type: ignore[assignment]
+        else:
+            try:
+                legacy_config = JsonConfig(self.configLocation)  # type: ignore[call-arg]
+            except Exception:
+                LOGGER.info("Legacy JsonConfig not available; using defaults")
 
-        try:
-            config = JsonConfig(self.configLocation)
-            if "root_dir" not in config:
-                config["root_dir"] = str(DEFAULT_ROOT_DIR)
-            if "auto_reload" not in config:
-                config["auto_reload"] = False
-            if "trigger" not in config:
-                config["trigger"] = "cs"
-            if "editor" not in config:
-                config["editor"] = "/usr/bin/gvim"
-            config.save()
-            return config
-        except Exception:
-            LOGGER.exception("Failed to load config; falling back to defaults")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
+        def _read_value(key: str, default: object, value_type: type) -> object:
+            value = self.readConfig(key, value_type)
+            if value is None:
+                if hasattr(legacy_config, "get"):
+                    value = legacy_config.get(key, default)
+                else:
+                    value = default
+                self.writeConfig(key, value)
+            if value_type is bool:
+                if isinstance(value, str):
+                    value = value.strip().lower() in ("1", "true", "yes", "on")
+                else:
+                    value = bool(value)
+            return value
+
+        return {
+            "root_dir": str(_read_value("root_dir", str(DEFAULT_ROOT_DIR), str)),
+            "auto_reload": bool(_read_value("auto_reload", False, bool)),
+            "trigger": str(_read_value("trigger", "cs", str)),
+            "editor": str(_read_value("editor", "/usr/bin/gvim", str)),
+        }
 
     def _compute_signature(self) -> Optional[Tuple[Tuple[str, int, int], ...]]:
         try:

@@ -1,6 +1,6 @@
 # Plan: Configurable Cheatsheet Directory
 
-## Status: Step 3 - Documentation
+## Status: Complete
 
 ## Steps
 
@@ -13,9 +13,9 @@
   - Opens cheatsheet directory in file browser
   - Use `openUrl()` with file:// URL
 
-- [ ] **Step 3:** Update documentation
+- [x] **Step 3:** Update documentation
 
-- [ ] **Step 4:** Manual testing
+- [x] **Step 4:** Manual testing
 
 ## Files
 - `cheatsheets_plugin.py`
