@@ -76,18 +76,55 @@ User Query → handleTriggerQuery() → Parse Query
 - Structure: `{path: {"mtime": mtime_ns, "cheats": List[CheatEntry]}}`
 - Invalidated when file mtime changes
 
+## Data Model
+
+| Term | Definition |
+|------|------------|
+| **Sheet** | A file in the cheatsheet directory |
+| **sheet_key** | Filename without extension (e.g., `docker` for `docker.md`) |
+| **Cheat** | A single entry within a sheet file |
+| **title** | The markdown header text |
+| **command** | First non-empty line after the header (always single line) |
+
 ## Cheatsheet Parsing
 
 File format:
 ```markdown
 # Title
 command
+
+# Another title
+another-command --with-flags
 ```
 
 Parser logic (`_parse_sheet`):
-1. Line starting with `#` → Set as current title
-2. Non-empty line after title → Create `CheatEntry(title, line)`
+1. Line starting with `#` (any header level) → Set as current title (text after `#` trimmed)
+2. First non-empty line after title → Create `CheatEntry(title, line)`
 3. Empty lines are ignored
+4. Content between command and next header is ignored
+
+Edge cases:
+- Header without following command → Cheat ignored
+- Empty/broken file → No cheats returned
+
+## Query Syntax
+
+| Query | Result |
+|-------|--------|
+| `cs ` | List all sheets |
+| `cs <filter>` | Filter sheets by name |
+| `cs <sheet>` | Show cheats from sheet |
+| `cs <sheet> <filter>` | Filter cheats by title/command |
+
+## Matching & Sorting
+
+- Case-insensitive substring matching
+- Matches in both title and command
+- Sort order:
+  1. Exact match
+  2. Prefix match
+  3. Substring match
+  4. Alphabetical
 
 ## Configuration
 
