@@ -1,0 +1,11 @@
+[project]
+name = "albert-cheatsheet"
+version = "1.0.0"
+description = "Albert plugin for searching and copying cheatsheet commands"
+requires-python = ">=3.9"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
