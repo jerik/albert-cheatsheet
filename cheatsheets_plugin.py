@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText
+from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runTerminal, openFile
 
 md_iid = "4.0"
 md_version = "1.0"
@@ -300,6 +300,92 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             return (2, cheat.title)
         return (3, cheat.title)
 
+    def _open_in_editor(self, path: Path) -> None:
+        """Open file in $EDITOR or fallback to openFile()."""
+        editor = os.environ.get("EDITOR")
+        if editor:
+            runTerminal(f'{editor} "{path}"')
+        else:
+            openFile(str(path))
+
+    def _edit_sheet_items(self, sheet_name: str) -> List[StandardItem]:
+        """Return items for editing an existing sheet."""
+        if not sheet_name:
+            return [
+                StandardItem(
+                    id="edit::missing",
+                    text="Edit: specify sheet name",
+                    subtext="Usage: edit <sheetname>",
+                    actions=[],
+                )
+            ]
+
+        sheet_key = sheet_name.lower()
+        path = self.sheet_index.get(sheet_key)
+
+        if not path:
+            return [
+                StandardItem(
+                    id="edit::notfound",
+                    text=f"Sheet '{sheet_name}' not found",
+                    subtext="Use 'new' to create a new sheet",
+                    actions=[],
+                )
+            ]
+
+        return [
+            StandardItem(
+                id=f"edit::{sheet_key}",
+                text=f"Edit {sheet_name}",
+                subtext=str(path),
+                actions=[
+                    Action("edit", "Open in editor", lambda p=path: self._open_in_editor(p)),
+                ],
+            )
+        ]
+
+    def _new_sheet_items(self, sheet_name: str) -> List[StandardItem]:
+        """Return items for creating a new sheet."""
+        if not sheet_name:
+            return [
+                StandardItem(
+                    id="new::missing",
+                    text="New: specify sheet name",
+                    subtext="Usage: new <sheetname>",
+                    actions=[],
+                )
+            ]
+
+        sheet_key = sheet_name.lower()
+        if sheet_key in self.sheet_index:
+            return [
+                StandardItem(
+                    id="new::exists",
+                    text=f"Sheet '{sheet_name}' already exists",
+                    subtext="Use 'edit' to modify existing sheet",
+                    actions=[],
+                )
+            ]
+
+        new_path = self.root_dir / f"{sheet_name}.md"
+
+        def create_and_open():
+            new_path.parent.mkdir(parents=True, exist_ok=True)
+            new_path.touch()
+            self._scan_sheet_index(force=True)
+            self._open_in_editor(new_path)
+
+        return [
+            StandardItem(
+                id=f"new::{sheet_key}",
+                text=f"Create {sheet_name}",
+                subtext=str(new_path),
+                actions=[
+                    Action("new", "Create and open in editor", create_and_open),
+                ],
+            )
+        ]
+
     def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
         try:
             if self.auto_reload:
@@ -312,7 +398,20 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             query.add(self._sheet_items(""))
             return
 
-        parts = text.split(maxsplit=1)
+        parts = text.split(maxsplit=2)
+        first = parts[0].lower()
+
+        # Handle edit/new commands
+        if first == "edit":
+            sheet_name = parts[1] if len(parts) > 1 else ""
+            query.add(self._edit_sheet_items(sheet_name))
+            return
+
+        if first == "new":
+            sheet_name = parts[1] if len(parts) > 1 else ""
+            query.add(self._new_sheet_items(sheet_name))
+            return
+
         sheet_key = parts[0]
         cheat_filter = parts[1] if len(parts) > 1 else ""
 
