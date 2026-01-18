@@ -224,7 +224,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                     id=f"sheet::{key}",
                     text=key,
                     subtext=str(path),
-                    input_action_text=f"{key} ",
+                    input_action_text=f" {key} ",
                     actions=[],
                 )
             )
