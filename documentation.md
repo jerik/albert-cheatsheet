@@ -91,12 +91,36 @@ Parser logic (`_parse_sheet`):
 
 ## Configuration
 
-Stored via Albert's `JsonConfig` at plugin's `configLocation`.
+Stored via Albert's config system using `readConfig`/`writeConfig`.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| `trigger` | string | `cs` | Trigger command (2-10 chars) |
 | `root_dir` | string | `~/cheatsheet` | Cheatsheets directory |
 | `auto_reload` | bool | `false` | Rescan directory on each query |
+
+### Config Widget
+
+The plugin provides a settings UI via `configWidget()` returning a form layout:
+- **Trigger command**: `lineedit` with maxLength=10, validates min 2 chars
+
+### Trigger Property
+
+```python
+@property
+def trigger(self) -> str:
+    return self._trigger_value + " "
+
+@property
+def trigger_cmd(self) -> str:  # For config widget
+    return self._trigger_value
+
+@trigger_cmd.setter
+def trigger_cmd(self, value: str) -> None:
+    # Validates 2-10 chars, persists via writeConfig
+```
+
+**Note:** Trigger changes require Albert restart to take effect (Albert caches `defaultTrigger()`).
 
 ## Logging
 
@@ -126,8 +150,9 @@ md_authors = "jerikwolf"
 
 ## Trigger
 
-- Trigger: `ma ` (with trailing space)
-- Synopsis: `ma [sheet] [filter]`
+- Default trigger: `cs ` (with trailing space)
+- Configurable via Settings UI (2-10 characters)
+- Synopsis: `{trigger} [sheet] [filter]` (dynamically generated)
 
 ## Dependencies
 

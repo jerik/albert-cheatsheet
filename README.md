@@ -32,26 +32,26 @@ A plugin for the [Albert](https://albertlauncher.github.io/) launcher that lets 
 
 ## Usage
 
-Open Albert and type `ma ` (note the space) to activate the plugin.
+Open Albert and type `cs ` (note the space) to activate the plugin.
 
 ### Browse Cheatsheets
 
 ```
-ma
+cs 
 ```
 Shows all available cheatsheets.
 
 ### Open a Specific Cheatsheet
 
 ```
-ma docker
+cs docker
 ```
 Shows all commands from the `docker.md` cheatsheet.
 
 ### Filter Commands
 
 ```
-ma docker restart
+cs docker restart
 ```
 Filters commands in `docker.md` matching "restart".
 
@@ -88,10 +88,15 @@ git commit --amend
 
 ## Configuration
 
-The plugin uses `~/cheatsheet/` as the default directory. Configuration options:
+Configure the plugin in Albert Settings → Plugins → Cheatsheet.
 
-- `root_dir` - Path to your cheatsheets folder
-- `auto_reload` - Automatically detect file changes (default: false)
+| Option | Default | Description |
+|--------|---------|-------------|
+| Trigger command | `cs` | Command to activate the plugin (2-10 characters) |
+| root_dir | `~/cheatsheet` | Path to your cheatsheets folder |
+| auto_reload | `false` | Automatically detect file changes |
+
+**Note:** After changing the trigger command, restart Albert for the change to take effect.
 
 ## License
 
