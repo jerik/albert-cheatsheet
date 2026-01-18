@@ -64,16 +64,47 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.config = self._load_config()
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
-        self.trigger = str(self.config.get("trigger", "cs")) + " "
+        self._trigger_value = str(self.config.get("trigger", "cs"))
         self.sheet_index: Dict[str, Path] = {}
         self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self.cheat_cache: Dict[Path, Dict[str, object]] = {}
         LOGGER.info("Plugin initialized with root_dir=%s auto_reload=%s", self.root_dir, self.auto_reload)
         self._scan_sheet_index(force=True)
 
-    # Albert calls this when user changes settings in UI (if supported).
+    @property
+    def trigger(self) -> str:
+        return self._trigger_value + " "
+
+    @property
+    def trigger_cmd(self) -> str:
+        """Property for config widget - trigger without trailing space."""
+        return self._trigger_value
+
+    @trigger_cmd.setter
+    def trigger_cmd(self, value: str) -> None:
+        """Setter called by Albert config widget."""
+        # Validate: 2-10 characters
+        value = str(value).strip()
+        if len(value) < 2:
+            value = "cs"
+        elif len(value) > 10:
+            value = value[:10]
+        self._trigger_value = value
+        self.writeConfig("trigger", value)
+        LOGGER.info("Trigger changed to %r", value)
+
     def configWidget(self):
-        return None
+        return [
+            {
+                "type": "lineedit",
+                "label": "Trigger command",
+                "property": "trigger_cmd",
+                "widget_properties": {
+                    "placeholderText": "cs",
+                    "maxLength": 10,
+                },
+            }
+        ]
 
     def _load_config(self) -> Dict[str, object]:
         try:
@@ -269,18 +300,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             return (2, cheat.title)
         return (3, cheat.title)
 
-    def _reload_trigger(self) -> None:
-        """Reload trigger from config for hot-reload support."""
-        try:
-            new_trigger = str(self.config.get("trigger", "cs")) + " "
-            if new_trigger != self.trigger:
-                LOGGER.info("Trigger changed from %r to %r", self.trigger, new_trigger)
-                self.trigger = new_trigger
-        except Exception:
-            LOGGER.exception("Failed to reload trigger")
-
     def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
-        self._reload_trigger()
         try:
             if self.auto_reload:
                 self._scan_sheet_index(force=False)
