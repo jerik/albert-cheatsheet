@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runTerminal, openFile
+from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runDetachedProcess, openFile
 
 md_iid = "4.0"
 md_version = "1.0"
@@ -327,7 +327,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         """Open file in configured editor or fallback to openFile()."""
         editor = self._editor_value.strip()
         if editor and Path(editor).is_file() and os.access(editor, os.X_OK):
-            runTerminal(f'{editor} "{path}"')
+            runDetachedProcess([editor, str(path)])
         else:
             openFile(str(path))
 
