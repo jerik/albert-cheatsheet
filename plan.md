@@ -1,25 +1,21 @@
-# Plan: Edit/New Commands
+# Plan: Configurable Cheatsheet Directory
 
-## Status: Complete
+## Status: Step 3 - Documentation
 
 ## Steps
 
-- [x] **Step 1:** Parse `edit`/`new` commands in `handleTriggerQuery()`
-- [x] **Step 2:** Add `_open_in_editor(path)` helper (needs update)
-- [x] **Step 3:** Add `_edit_sheet_items()` method
-- [x] **Step 4:** Add `_new_sheet_items()` method
-- [x] **Step 5:** Unit tests added for `_parse_sheet()` and `_match_and_sort()`
+- [x] **Step 1:** Add root_dir to configWidget
+  - Lineedit for path (pre-filled with default ~/cheatsheet)
+  - Label with hint: "Only existing paths work"
+  - Property getter/setter with hot-reload
 
-- [x] **Step 5b:** Add editor to config
-  - Add `editor` config option (default: `/usr/bin/gvim`)
-  - Add `editor` to configWidget (lineedit)
-  - Update `_open_in_editor()`: check if path exists and is executable
-  - Fallback to `openFile()` if editor invalid or empty
+- [x] **Step 2:** Add `cs open` command
+  - Opens cheatsheet directory in file browser
+  - Use `openUrl()` with file:// URL
 
-- [x] **Step 6:** Manual testing
-  - `cs edit docker` → opens existing sheet in configured editor
-  - `cs new test` → creates and opens new sheet
-  - `cs new docker` → shows error (already exists)
+- [ ] **Step 3:** Update documentation
+
+- [ ] **Step 4:** Manual testing
 
 ## Files
 - `cheatsheets_plugin.py`

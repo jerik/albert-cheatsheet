@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runDetachedProcess, openFile
+from albert import Action, PluginInstance, StandardItem, TriggerQueryHandler, setClipboardText, runDetachedProcess, openFile, openUrl
 
 md_iid = "4.0"
 md_version = "1.0"
@@ -62,7 +62,8 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         PluginInstance.__init__(self)
         TriggerQueryHandler.__init__(self)
         self.config = self._load_config()
-        self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
+        self._root_dir_value = str(self.config.get("root_dir", DEFAULT_ROOT_DIR))
+        self.root_dir = Path(os.path.expanduser(self._root_dir_value))
         self.auto_reload = bool(self.config.get("auto_reload", False))
         self._trigger_value = str(self.config.get("trigger", "cs"))
         self._editor_value = str(self.config.get("editor", "/usr/bin/gvim"))
@@ -106,6 +107,25 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.writeConfig("editor", self._editor_value)
         LOGGER.info("Editor changed to %r", self._editor_value)
 
+    @property
+    def cheatsheet_dir(self) -> str:
+        """Property for config widget - cheatsheet directory."""
+        return self._root_dir_value
+
+    @cheatsheet_dir.setter
+    def cheatsheet_dir(self, value: str) -> None:
+        """Setter called by Albert config widget."""
+        value = str(value).strip()
+        expanded = Path(os.path.expanduser(value))
+        if expanded.is_dir():
+            self._root_dir_value = value
+            self.root_dir = expanded
+            self.writeConfig("root_dir", value)
+            self._scan_sheet_index(force=True)
+            LOGGER.info("Cheatsheet directory changed to %r", value)
+        else:
+            LOGGER.warning("Invalid cheatsheet directory: %r (not a directory)", value)
+
     def configWidget(self):
         return [
             {
@@ -124,6 +144,18 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                 "widget_properties": {
                     "placeholderText": "/usr/bin/gvim",
                 },
+            },
+            {
+                "type": "lineedit",
+                "label": "Cheatsheet directory",
+                "property": "cheatsheet_dir",
+                "widget_properties": {
+                    "placeholderText": "~/cheatsheet",
+                },
+            },
+            {
+                "type": "label",
+                "text": "Only existing directories are accepted. Use 'open' command to browse.",
             },
         ]
 
@@ -409,6 +441,19 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             )
         ]
 
+    def _open_dir_items(self) -> List[StandardItem]:
+        """Return items for opening the cheatsheet directory."""
+        return [
+            StandardItem(
+                id="open::dir",
+                text=f"Open cheatsheet directory",
+                subtext=str(self.root_dir),
+                actions=[
+                    Action("open", "Open in file browser", lambda: openUrl(self.root_dir.as_uri())),
+                ],
+            )
+        ]
+
     def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
         try:
             if self.auto_reload:
@@ -433,6 +478,10 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         if first == "new":
             sheet_name = parts[1] if len(parts) > 1 else ""
             query.add(self._new_sheet_items(sheet_name))
+            return
+
+        if first == "open":
+            query.add(self._open_dir_items())
             return
 
         sheet_key = parts[0]
