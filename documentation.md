@@ -117,6 +117,7 @@ Edge cases:
 | `cs <sheet> <filter>` | Filter cheats by title/command |
 | `cs edit <sheet>` | Open existing sheet in editor |
 | `cs new <sheet>` | Create and open new sheet in editor |
+| `cs open` | Open cheatsheet directory in file browser |
 
 ## Matching & Sorting
 

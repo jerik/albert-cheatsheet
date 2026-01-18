@@ -73,6 +73,13 @@ cs new mysheet
 ```
 Creates `mysheet.md` and opens it in the configured editor.
 
+### Open Cheatsheet Directory
+
+```
+cs open
+```
+Opens the cheatsheet directory in your file browser.
+
 ## Cheatsheet Format
 
 Place your cheatsheets as `.md` files in `~/cheatsheet/`. Format:
@@ -108,10 +115,12 @@ Configure the plugin in Albert Settings → Plugins → Cheatsheet.
 |--------|---------|-------------|
 | Trigger command | `cs` | Command to activate the plugin (2-10 characters) |
 | Editor | `/usr/bin/gvim` | Path to editor for edit/new commands |
-| root_dir | `~/cheatsheet` | Path to your cheatsheets folder |
-| auto_reload | `false` | Automatically detect file changes |
+| Cheatsheet directory | `~/cheatsheet` | Path to your cheatsheets folder |
 
-**Note:** If the editor path is invalid or empty, files open with the system default application.
+**Notes:**
+- If the editor path is invalid or empty, files open with the system default application.
+- Only existing directories are accepted for the cheatsheet directory.
+- Directory changes take effect immediately.
 
 **Note:** After changing the trigger command, restart Albert for the change to take effect.
 
