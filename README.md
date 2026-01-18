@@ -59,6 +59,20 @@ Filters commands in `docker.md` matching "restart".
 
 Select a command and press Enter to copy it to your clipboard.
 
+### Edit a Cheatsheet
+
+```
+cs edit docker
+```
+Opens `docker.md` in the configured editor.
+
+### Create a New Cheatsheet
+
+```
+cs new mysheet
+```
+Creates `mysheet.md` and opens it in the configured editor.
+
 ## Cheatsheet Format
 
 Place your cheatsheets as `.md` files in `~/cheatsheet/`. Format:
@@ -93,8 +107,11 @@ Configure the plugin in Albert Settings → Plugins → Cheatsheet.
 | Option | Default | Description |
 |--------|---------|-------------|
 | Trigger command | `cs` | Command to activate the plugin (2-10 characters) |
+| Editor | `/usr/bin/gvim` | Path to editor for edit/new commands |
 | root_dir | `~/cheatsheet` | Path to your cheatsheets folder |
 | auto_reload | `false` | Automatically detect file changes |
+
+**Note:** If the editor path is invalid or empty, files open with the system default application.
 
 **Note:** After changing the trigger command, restart Albert for the change to take effect.
 
