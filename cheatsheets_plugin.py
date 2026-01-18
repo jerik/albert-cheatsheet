@@ -65,6 +65,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
         self._trigger_value = str(self.config.get("trigger", "cs"))
+        self._editor_value = str(self.config.get("editor", "/usr/bin/gvim"))
         self.sheet_index: Dict[str, Path] = {}
         self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self.cheat_cache: Dict[Path, Dict[str, object]] = {}
@@ -93,6 +94,18 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.writeConfig("trigger", value)
         LOGGER.info("Trigger changed to %r", value)
 
+    @property
+    def editor(self) -> str:
+        """Property for config widget - editor path."""
+        return self._editor_value
+
+    @editor.setter
+    def editor(self, value: str) -> None:
+        """Setter called by Albert config widget."""
+        self._editor_value = str(value).strip()
+        self.writeConfig("editor", self._editor_value)
+        LOGGER.info("Editor changed to %r", self._editor_value)
+
     def configWidget(self):
         return [
             {
@@ -103,7 +116,15 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                     "placeholderText": "cs",
                     "maxLength": 10,
                 },
-            }
+            },
+            {
+                "type": "lineedit",
+                "label": "Editor",
+                "property": "editor",
+                "widget_properties": {
+                    "placeholderText": "/usr/bin/gvim",
+                },
+            },
         ]
 
     def _load_config(self) -> Dict[str, object]:
@@ -111,7 +132,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             from albert import JsonConfig
         except Exception:
             LOGGER.warning("JsonConfig unavailable; using defaults only")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
 
         try:
             config = JsonConfig(self.configLocation)
@@ -121,11 +142,13 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                 config["auto_reload"] = False
             if "trigger" not in config:
                 config["trigger"] = "cs"
+            if "editor" not in config:
+                config["editor"] = "/usr/bin/gvim"
             config.save()
             return config
         except Exception:
             LOGGER.exception("Failed to load config; falling back to defaults")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs", "editor": "/usr/bin/gvim"}
 
     def _compute_signature(self) -> Optional[Tuple[Tuple[str, int, int], ...]]:
         try:
@@ -301,9 +324,9 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         return (3, cheat.title)
 
     def _open_in_editor(self, path: Path) -> None:
-        """Open file in $EDITOR or fallback to openFile()."""
-        editor = os.environ.get("EDITOR")
-        if editor:
+        """Open file in configured editor or fallback to openFile()."""
+        editor = self._editor_value.strip()
+        if editor and Path(editor).is_file() and os.access(editor, os.X_OK):
             runTerminal(f'{editor} "{path}"')
         else:
             openFile(str(path))
