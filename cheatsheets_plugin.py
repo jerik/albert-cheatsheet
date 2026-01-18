@@ -64,7 +64,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.config = self._load_config()
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
-        self.trigger = "cs "
+        self.trigger = "ma "
         self.sheet_index: Dict[str, Path] = {}
         self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self.cheat_cache: Dict[Path, Dict[str, object]] = {}
@@ -295,4 +295,4 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         return self.trigger
 
     def synopsis(self, query: str) -> str:
-        return "cs [sheet] [filter]"
+        return "ma [sheet] [filter]"
