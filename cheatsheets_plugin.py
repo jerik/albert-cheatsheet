@@ -64,7 +64,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         self.config = self._load_config()
         self.root_dir = Path(os.path.expanduser(str(self.config.get("root_dir", DEFAULT_ROOT_DIR))))
         self.auto_reload = bool(self.config.get("auto_reload", False))
-        self.trigger = "ma "
+        self.trigger = str(self.config.get("trigger", "cs")) + " "
         self.sheet_index: Dict[str, Path] = {}
         self.sheet_signature: Optional[Tuple[Tuple[str, int, int], ...]] = None
         self.cheat_cache: Dict[Path, Dict[str, object]] = {}
@@ -80,7 +80,7 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             from albert import JsonConfig
         except Exception:
             LOGGER.warning("JsonConfig unavailable; using defaults only")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
 
         try:
             config = JsonConfig(self.configLocation)
@@ -88,11 +88,13 @@ class Plugin(PluginInstance, TriggerQueryHandler):
                 config["root_dir"] = str(DEFAULT_ROOT_DIR)
             if "auto_reload" not in config:
                 config["auto_reload"] = False
+            if "trigger" not in config:
+                config["trigger"] = "cs"
             config.save()
             return config
         except Exception:
             LOGGER.exception("Failed to load config; falling back to defaults")
-            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False}
+            return {"root_dir": str(DEFAULT_ROOT_DIR), "auto_reload": False, "trigger": "cs"}
 
     def _compute_signature(self) -> Optional[Tuple[Tuple[str, int, int], ...]]:
         try:
@@ -267,7 +269,18 @@ class Plugin(PluginInstance, TriggerQueryHandler):
             return (2, cheat.title)
         return (3, cheat.title)
 
+    def _reload_trigger(self) -> None:
+        """Reload trigger from config for hot-reload support."""
+        try:
+            new_trigger = str(self.config.get("trigger", "cs")) + " "
+            if new_trigger != self.trigger:
+                LOGGER.info("Trigger changed from %r to %r", self.trigger, new_trigger)
+                self.trigger = new_trigger
+        except Exception:
+            LOGGER.exception("Failed to reload trigger")
+
     def handleTriggerQuery(self, query) -> None:  # type: ignore[override]
+        self._reload_trigger()
         try:
             if self.auto_reload:
                 self._scan_sheet_index(force=False)
@@ -295,4 +308,4 @@ class Plugin(PluginInstance, TriggerQueryHandler):
         return self.trigger
 
     def synopsis(self, query: str) -> str:
-        return "ma [sheet] [filter]"
+        return f"{self.trigger.strip()} [sheet] [filter]"
